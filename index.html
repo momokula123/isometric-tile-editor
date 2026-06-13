@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>等距瓦片编辑器</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+    background: #f0f0f0;
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* 左侧素材面板 */
+  #asset-panel {
+    width: 260px;
+    min-width: 260px;
+    background: #ffffff;
+    border-right: 1px solid #e0e0e0;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 2px 0 8px rgba(0,0,0,0.04);
+    z-index: 10;
+  }
+  #asset-panel .panel-header {
+    padding: 16px 20px;
+    font-size: 15px;
+    font-weight: 600;
+    color: #333;
+    border-bottom: 1px solid #eee;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  #asset-panel .panel-header svg { opacity: 0.5; }
+  #asset-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .asset-item {
+    border: 2px solid #e8e8e8;
+    border-radius: 10px;
+    padding: 10px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    background: #fafafa;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .asset-item:hover {
+    border-color: #bbb;
+    background: #f5f5f5;
+    transform: translateY(-1px);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+  }
+  .asset-item.selected {
+    border-color: #4a90d9;
+    background: #eef4fb;
+    box-shadow: 0 0 0 3px rgba(74,144,217,0.15);
+  }
+  .asset-item img {
+    width: 64px;
+    height: 64px;
+    object-fit: contain;
+    border-radius: 6px;
+    background: #fff;
+    flex-shrink: 0;
+  }
+  .asset-item .asset-name {
+    font-size: 13px;
+    color: #555;
+    font-weight: 500;
+    flex: 1;
+  }
+  .asset-scale {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 4px;
+  }
+  .asset-scale label {
+    font-size: 11px;
+    color: #999;
+  }
+  .asset-scale input {
+    width: 50px;
+    font-size: 11px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    padding: 2px 4px;
+    text-align: center;
+  }
+  #import-btn {
+    margin: 12px;
+    padding: 8px 0;
+    border: 2px dashed #ccc;
+    border-radius: 8px;
+    background: #fafafa;
+    color: #888;
+    font-size: 13px;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.2s;
+  }
+  #import-btn:hover {
+    border-color: #4a90d9;
+    color: #4a90d9;
+    background: #f0f6fd;
+  }
+  #import-input { display: none; }
+
+  /* 右侧编辑区 */
+  #editor-area {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    background: #ffffff;
+    position: relative;
+  }
+  #toolbar {
+    height: 48px;
+    background: #fff;
+    border-bottom: 1px solid #e8e8e8;
+    display: flex;
+    align-items: center;
+    padding: 0 20px;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  #toolbar .tool-btn {
+    padding: 6px 14px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    background: #fff;
+    font-size: 13px;
+    color: #444;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  #toolbar .tool-btn:hover { background: #f5f5f5; border-color: #ccc; }
+  #toolbar .tool-btn.active { background: #4a90d9; color: #fff; border-color: #4a90d9; }
+  #toolbar .separator { width: 1px; height: 24px; background: #e0e0e0; }
+  #toolbar .info {
+    margin-left: auto;
+    font-size: 12px;
+    color: #999;
+  }
+
+  #canvas-container {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    background: #fafafa;
+  }
+  #iso-canvas {
+    display: block;
+    cursor: crosshair;
+  }
+
+  /* 坐标提示 */
+  #coord-hint {
+    position: absolute;
+    bottom: 12px;
+    left: 12px;
+    background: rgba(255,255,255,0.92);
+    border: 1px solid #e0e0e0;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 12px;
+    color: #666;
+    pointer-events: none;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+  }
+
+  /* 滚动条 */
+  #asset-list::-webkit-scrollbar { width: 5px; }
+  #asset-list::-webkit-scrollbar-thumb { background: #ccc; border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<!-- 左侧素材面板 -->
+<div id="asset-panel">
+  <div class="panel-header">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="1" y="1" width="6" height="6" rx="1" fill="#999"/><rect x="9" y="1" width="6" height="6" rx="1" fill="#bbb"/><rect x="1" y="9" width="6" height="6" rx="1" fill="#bbb"/><rect x="9" y="9" width="6" height="6" rx="1" fill="#ddd"/></svg>
+    素材库
+  </div>
+  <div id="asset-list"></div>
+  <input type="file" id="import-input" accept="image/png" multiple>
+  <div id="import-btn">+ 导入PNG瓦片</div>
+</div>
+
+<!-- 右侧编辑区 -->
+<div id="editor-area">
+  <div id="toolbar">
+    <button class="tool-btn active" id="btn-place" title="放置瓦片">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M1 10L7 1L13 10H1Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+      放置
+    </button>
+    <button class="tool-btn" id="btn-erase" title="擦除瓦片">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3 11L11 3M11 3H5M11 3V9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      擦除
+    </button>
+    <div class="separator"></div>
+    <button class="tool-btn" id="btn-clear" title="清空画布">清空</button>
+    <button class="tool-btn" id="btn-export" title="导出PNG">导出</button>
+    <div class="separator"></div>
+    <span style="font-size:12px;color:#666;">间距</span>
+    <input type="range" id="spacing-slider" min="50" max="200" value="96" style="width:100px;accent-color:#4a90d9;">
+    <span id="spacing-val" style="font-size:12px;color:#999;min-width:28px;">96%</span>
+    <div class="separator"></div>
+    <span style="font-size:12px;color:#666;">角度</span>
+    <input type="range" id="angle-slider" min="20" max="120" value="75" style="width:100px;accent-color:#4a90d9;">
+    <span id="angle-val" style="font-size:12px;color:#999;min-width:28px;">75</span>
+    <span class="info" id="tile-count">瓦片数: 0</span>
+  </div>
+  <div id="canvas-container">
+    <canvas id="iso-canvas"></canvas>
+    <div id="coord-hint">网格: 0, 0</div>
+  </div>
+</div>
+
+<script>
+const TILE_W = 128;
+let TILE_H = 75;
+let gridScale = 0.96;
+const GRID_SIZE = 16;
+
+let selectedAsset = null;
+let currentTool = 'place';
+let gridData = {};
+let hoverCell = null;
+let cameraOffset = { x: 0, y: 0 };
+let isDragging = false;
+let dragStart = { x: 0, y: 0 };
+let dragCamStart = { x: 0, y: 0 };
+
+const assets = [
+  { id: 'lava_tile', name: '熔岩地形', src: '下载.png', scale: 1.0 }
+];
+
+const canvas = document.getElementById('iso-canvas');
+const ctx = canvas.getContext('2d');
+const container = document.getElementById('canvas-container');
+const coordHint = document.getElementById('coord-hint');
+const tileCountEl = document.getElementById('tile-count');
+const assetListEl = document.getElementById('asset-list');
+const importInput = document.getElementById('import-input');
+const importBtn = document.getElementById('import-btn');
+const spacingSlider = document.getElementById('spacing-slider');
+const spacingVal = document.getElementById('spacing-val');
+const angleSlider = document.getElementById('angle-slider');
+const angleVal = document.getElementById('angle-val');
+
+spacingSlider.addEventListener('input', () => {
+  gridScale = parseInt(spacingSlider.value) / 100;
+  spacingVal.textContent = spacingSlider.value + '%';
+  render();
+});
+
+angleSlider.addEventListener('input', () => {
+  TILE_H = parseInt(angleSlider.value);
+  angleVal.textContent = TILE_H;
+  render();
+});
+
+function updateSliders() {
+  spacingSlider.value = Math.round(gridScale * 100);
+  spacingVal.textContent = Math.round(gridScale * 100) + '%';
+  angleSlider.value = TILE_H;
+  angleVal.textContent = TILE_H;
+}
+
+importBtn.addEventListener('click', () => importInput.click());
+importInput.addEventListener('change', (e) => {
+  Array.from(e.target.files).forEach(file => {
+    if (!file.type.startsWith('image/')) return;
+    const id = 'asset_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+    const name = file.name.replace(/\.png$/i, '');
+    const url = URL.createObjectURL(file);
+    const asset = { id, name, src: url, scale: 1.0 };
+    assets.push(asset);
+
+    const img = new Image();
+    img.onload = () => {
+      tileImages[id] = img;
+      analyzeImage(img, asset);
+      render();
+    };
+    img.src = url;
+
+    const item = document.createElement('div');
+    item.className = 'asset-item';
+    item.dataset.id = id;
+    item.innerHTML = `
+      <img src="${url}" alt="${name}" draggable="false">
+      <div style="flex:1;display:flex;flex-direction:column;">
+        <span class="asset-name">${name}</span>
+        <div class="asset-scale">
+          <label>缩放</label>
+          <input type="number" value="1" step="0.1" min="0.1" max="5">x
+        </div>
+      </div>
+    `;
+    const scaleInput = item.querySelector('input');
+    scaleInput.addEventListener('change', () => {
+      asset.scale = parseFloat(scaleInput.value) || 1.0;
+      render();
+    });
+    scaleInput.addEventListener('click', (e) => e.stopPropagation());
+    item.addEventListener('click', () => selectAsset(id, item));
+    assetListEl.appendChild(item);
+    selectAsset(id, item);
+  });
+  importInput.value = '';
+});
+
+function initAssets() {
+  assets.forEach(asset => {
+    const item = document.createElement('div');
+    item.className = 'asset-item';
+    item.dataset.id = asset.id;
+    item.innerHTML = `
+      <img src="${asset.src}" alt="${asset.name}" draggable="false">
+      <div style="flex:1;display:flex;flex-direction:column;">
+        <span class="asset-name">${asset.name}</span>
+        <div class="asset-scale">
+          <label>缩放</label>
+          <input type="number" value="${asset.scale}" step="0.1" min="0.1" max="5">x
+        </div>
+      </div>
+    `;
+    const scaleInput = item.querySelector('input');
+    scaleInput.addEventListener('change', () => {
+      asset.scale = parseFloat(scaleInput.value) || 1.0;
+      render();
+    });
+    scaleInput.addEventListener('click', (e) => e.stopPropagation());
+    item.addEventListener('click', () => selectAsset(asset.id, item));
+    assetListEl.appendChild(item);
+  });
+  if (assets.length > 0) {
+    selectAsset(assets[0].id, assetListEl.firstChild);
+  }
+}
+
+function selectAsset(id, el) {
+  selectedAsset = id;
+  document.querySelectorAll('.asset-item').forEach(e => e.classList.remove('selected'));
+  el.classList.add('selected');
+  if (currentTool !== 'place') {
+    currentTool = 'place';
+    updateToolButtons();
+  }
+}
+
+document.getElementById('btn-place').addEventListener('click', () => {
+  currentTool = 'place';
+  updateToolButtons();
+});
+document.getElementById('btn-erase').addEventListener('click', () => {
+  currentTool = 'erase';
+  updateToolButtons();
+});
+document.getElementById('btn-clear').addEventListener('click', () => {
+  if (Object.keys(gridData).length === 0) return;
+  if (confirm('确定要清空所有瓦片吗？')) {
+    gridData = {};
+    render();
+    updateTileCount();
+  }
+});
+document.getElementById('btn-export').addEventListener('click', exportCanvas);
+
+function updateToolButtons() {
+  document.getElementById('btn-place').classList.toggle('active', currentTool === 'place');
+  document.getElementById('btn-erase').classList.toggle('active', currentTool === 'erase');
+}
+
+function resizeCanvas() {
+  canvas.width = container.clientWidth;
+  canvas.height = container.clientHeight;
+  render();
+}
+window.addEventListener('resize', resizeCanvas);
+
+function screenToGrid(sx, sy) {
+  const cx = canvas.width / 2 + cameraOffset.x;
+  const cy = 120 + cameraOffset.y;
+  const dx = sx - cx;
+  const dy = sy - cy;
+  const halfW = TILE_W / 2 * gridScale;
+  const halfH = TILE_H / 2 * gridScale;
+  const a = dx / halfW;
+  const b = dy / halfH;
+  const igx = Math.floor((a + b) / 2);
+  const igy = Math.floor((b - a) / 2);
+  const candidates = [
+    { x: igx, y: igy },
+    { x: igx + 1, y: igy },
+    { x: igx, y: igy + 1 },
+    { x: igx + 1, y: igy + 1 },
+  ];
+  for (const c of candidates) {
+    const pos = gridToScreen(c.x, c.y);
+    if (Math.abs(sx - pos.x) / halfW + Math.abs(sy - pos.y) / halfH <= 1) {
+      return c;
+    }
+  }
+  let best = candidates[0];
+  let bestD = Infinity;
+  for (const c of candidates) {
+    const pos = gridToScreen(c.x, c.y);
+    const d = (sx - pos.x) ** 2 + (sy - pos.y) ** 2;
+    if (d < bestD) { bestD = d; best = c; }
+  }
+  return best;
+}
+
+function gridToScreen(gx, gy) {
+  const cx = canvas.width / 2 + cameraOffset.x;
+  const cy = 120 + cameraOffset.y;
+  const sx = cx + (gx - gy) * (TILE_W / 2) * gridScale;
+  const sy = cy + (gx + gy) * (TILE_H / 2) * gridScale;
+  return { x: sx, y: sy };
+}
+
+function drawDiamond(cx, cy, w, h, fill, stroke, lineWidth) {
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - h / 2);
+  ctx.lineTo(cx + w / 2, cy);
+  ctx.lineTo(cx, cy + h / 2);
+  ctx.lineTo(cx - w / 2, cy);
+  ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth || 1; ctx.stroke(); }
+}
+
+const tileImages = {};
+let imagesLoaded = 0;
+
+function analyzeImage(img, asset) {
+  const oc = document.createElement('canvas');
+  oc.width = img.width;
+  oc.height = img.height;
+  const octx = oc.getContext('2d');
+  octx.drawImage(img, 0, 0);
+  const d = octx.getImageData(0, 0, img.width, img.height).data;
+
+  let minX = img.width, maxX = 0, minY = img.height, maxY = 0;
+  const rowCounts = new Array(img.height).fill(0);
+  for (let y = 0; y < img.height; y++) {
+    for (let x = 0; x < img.width; x++) {
+      if (d[(y * img.width + x) * 4 + 3] > 0) {
+        rowCounts[y]++;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  let maxCount = 0, midlineY = 0;
+  for (let y = minY; y <= maxY; y++) {
+    if (rowCounts[y] > maxCount) {
+      maxCount = rowCounts[y];
+      midlineY = y;
+    }
+  }
+
+  const threshold = maxCount * 0.05;
+  let diamondTop = midlineY, diamondBottom = midlineY;
+  for (let y = midlineY; y >= minY; y--) {
+    if (rowCounts[y] < threshold) { diamondTop = y + 1; break; }
+  }
+  for (let y = midlineY; y <= maxY; y++) {
+    if (rowCounts[y] < threshold) { diamondBottom = y - 1; break; }
+  }
+
+  const contentW = maxX - minX + 1;
+  const diamondH = diamondBottom - diamondTop;
+
+  asset.bounds = { minX, maxX, minY, maxY };
+  asset.anchorX = (minX + maxX) / 2;
+  asset.anchorY = maxY;
+  asset.diamondW = contentW;
+  asset.diamondH = diamondH;
+}
+
+function preloadImages() {
+  assets.forEach(asset => {
+    const img = new Image();
+    img.onload = () => {
+      tileImages[asset.id] = img;
+      analyzeImage(img, asset);
+      imagesLoaded++;
+      if (imagesLoaded === assets.length) resizeCanvas();
+    };
+    img.src = asset.src;
+  });
+}
+
+function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#fafafa';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const cells = [];
+  for (let gx = 0; gx < GRID_SIZE; gx++) {
+    for (let gy = 0; gy < GRID_SIZE; gy++) {
+      const key = `${gx},${gy}`;
+      cells.push({
+        gx, gy,
+        assetId: gridData[key],
+        isHover: hoverCell && hoverCell.x === gx && hoverCell.y === gy,
+        depth: gx + gy
+      });
+    }
+  }
+  cells.sort((a, b) => a.depth - b.depth);
+
+  cells.forEach(({ gx, gy, assetId, isHover }) => {
+    const pos = gridToScreen(gx, gy);
+
+    if (!isHover) {
+      const baseFill = assetId ? 'rgba(255,255,255,0.7)' : 'rgba(255,255,255,0.7)';
+      const baseStroke = assetId ? '#c0c0c0' : '#d8d8d8';
+      drawDiamond(pos.x, pos.y, TILE_W, TILE_H, baseFill, baseStroke, 1);
+    }
+
+    if (assetId && tileImages[assetId]) {
+      const img = tileImages[assetId];
+      const asset = assets.find(a => a.id === assetId);
+      const s = asset.scale || 1.0;
+      const imgScale = (TILE_W * s) / img.width;
+      const drawW = img.width * imgScale;
+      const drawH = img.height * imgScale;
+      const drawX = pos.x - asset.anchorX * imgScale;
+      const drawY = pos.y + TILE_H / 2 - asset.anchorY * imgScale;
+      ctx.drawImage(img, drawX, drawY, drawW, drawH);
+    }
+  });
+
+  if (hoverCell) {
+    const pos = gridToScreen(hoverCell.x, hoverCell.y);
+    const hasTile = !!gridData[`${hoverCell.x},${hoverCell.y}`];
+    if (hasTile) {
+      const hw = TILE_W / 2 * gridScale;
+      const hh = TILE_H / 2 * gridScale;
+      const boxH = hh * 1.8;
+      const topY = pos.y - boxH;
+
+      ctx.strokeStyle = '#00c850';
+      ctx.lineWidth = 2;
+
+      const gradR = ctx.createLinearGradient(0, pos.y + hh, 0, topY);
+      gradR.addColorStop(0, 'rgba(0,200,80,0.35)');
+      gradR.addColorStop(1, 'rgba(0,200,80,0)');
+
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y + hh);
+      ctx.lineTo(pos.x + hw, pos.y);
+      ctx.lineTo(pos.x + hw, topY);
+      ctx.lineTo(pos.x, topY + hh);
+      ctx.closePath();
+      ctx.fillStyle = gradR;
+      ctx.fill();
+      ctx.stroke();
+
+      const gradL = ctx.createLinearGradient(0, pos.y + hh, 0, topY);
+      gradL.addColorStop(0, 'rgba(0,200,80,0.35)');
+      gradL.addColorStop(1, 'rgba(0,200,80,0)');
+
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y + hh);
+      ctx.lineTo(pos.x - hw, pos.y);
+      ctx.lineTo(pos.x - hw, topY);
+      ctx.lineTo(pos.x, topY + hh);
+      ctx.closePath();
+      ctx.fillStyle = gradL;
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      const fill = currentTool === 'erase' ? 'rgba(220,60,60,0.15)' : 'rgba(74,144,217,0.12)';
+      const stroke = currentTool === 'erase' ? '#dc3c3c' : '#4a90d9';
+      drawDiamond(pos.x, pos.y, TILE_W, TILE_H, fill, stroke, 2);
+    }
+  }
+
+  updateTileCount();
+}
+
+canvas.addEventListener('mousemove', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+
+  if (isDragging) {
+    cameraOffset.x = dragCamStart.x + (e.clientX - dragStart.x);
+    cameraOffset.y = dragCamStart.y + (e.clientY - dragStart.y);
+    render();
+    return;
+  }
+
+  const cell = screenToGrid(mx, my);
+  if (cell.x >= 0 && cell.x < GRID_SIZE && cell.y >= 0 && cell.y < GRID_SIZE) {
+    hoverCell = cell;
+    coordHint.textContent = `网格: ${cell.x}, ${cell.y}`;
+  } else {
+    hoverCell = null;
+    coordHint.textContent = '网格: -';
+  }
+  render();
+});
+
+canvas.addEventListener('mousedown', (e) => {
+  if (e.button === 1 || (e.button === 0 && e.altKey)) {
+    isDragging = true;
+    dragStart = { x: e.clientX, y: e.clientY };
+    dragCamStart = { ...cameraOffset };
+    canvas.style.cursor = 'grabbing';
+    return;
+  }
+  if (e.button === 0 && hoverCell) {
+    const key = `${hoverCell.x},${hoverCell.y}`;
+    if (currentTool === 'place' && selectedAsset) {
+      gridData[key] = selectedAsset;
+    } else if (currentTool === 'erase') {
+      delete gridData[key];
+    }
+    render();
+  }
+});
+
+canvas.addEventListener('mouseup', () => {
+  isDragging = false;
+  canvas.style.cursor = 'crosshair';
+});
+
+canvas.addEventListener('mouseleave', () => {
+  hoverCell = null;
+  isDragging = false;
+  canvas.style.cursor = 'crosshair';
+  render();
+});
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+}, { passive: false });
+
+function updateTileCount() {
+  tileCountEl.textContent = `瓦片数: ${Object.keys(gridData).length}`;
+}
+
+function exportCanvas() {
+  const link = document.createElement('a');
+  link.download = `isometric_map_${Date.now()}.png`;
+  link.href = canvas.toDataURL('image/png');
+  link.click();
+}
+
+initAssets();
+preloadImages();
+resizeCanvas();
+</script>
+</body>
+</html>
